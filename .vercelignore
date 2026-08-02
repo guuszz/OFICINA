@@ -1,6 +1,6 @@
 # Testes sob api/ seriam interpretados como funções serverless pela Vercel.
-api/**/*.test.ts
-api/test/
+server/**/*.test.ts
+server/test/
 
 # Artefatos e infraestrutura usados apenas no pipeline local/CI.
 e2e/

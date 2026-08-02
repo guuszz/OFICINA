@@ -307,7 +307,8 @@ curl -X POST http://localhost:3000/api/clientes \
 ## 📂 Estrutura
 
 ```txt
-api/                    # Vercel Serverless Functions
+api/                    # roteador serverless único da Vercel
+server/                 # handlers, domínio e infraestrutura da API
 ├── _lib/               # auth, prisma e helpers compartilhados
 ├── auth/               # register, login, me
 ├── clientes/           # endpoints de clientes
