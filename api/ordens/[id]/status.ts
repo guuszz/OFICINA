@@ -1,39 +1,40 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
 import { prisma } from '../../_lib/prisma.js';
-import { authenticate, setCors } from '../../_lib/auth.js';
+import { setCors } from '../../_lib/auth.js';
+import { authorize } from '../../_lib/authorization.js';
+import {
+  handleUnexpectedError,
+  methodNotAllowed,
+  sendError,
+} from '../../_lib/http.js';
+import { normalizeOrderStatus } from '../../_lib/order-status.js';
+import { withObservability } from '../../_lib/observability.js';
 
 const schema = z.object({
   status: z.enum(['Aberta', 'EmAndamento', 'Concluida', 'Cancelada']),
 });
 
-// Mapeia status visíveis no frontend (com espaço/acento) pro enum interno
-const statusMap: Record<string, 'Aberta' | 'EmAndamento' | 'Concluida' | 'Cancelada'> = {
-  'Aberta': 'Aberta',
-  'Em Andamento': 'EmAndamento',
-  'EmAndamento': 'EmAndamento',
-  'Concluída': 'Concluida',
-  'Concluida': 'Concluida',
-  'Cancelada': 'Cancelada',
-};
-
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'PUT') return res.status(405).json({ message: 'Method not allowed' });
+  if (req.method !== 'PUT') return methodNotAllowed(res, ['PUT']);
 
-  const payload = authenticate(req, res);
-  if (!payload) return;
+  const auth = await authorize(req, res, 'ORDER_WRITE');
+  if (!auth) return;
 
   const ordemId = req.query.id as string;
-  if (!ordemId) return res.status(400).json({ message: 'ID da ordem obrigatório' });
+  if (!ordemId) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'ID da ordem obrigatório');
+  }
 
-  const incomingStatus = req.body?.status as string | undefined;
-  const normalized = incomingStatus ? statusMap[incomingStatus] : undefined;
+  const normalized = normalizeOrderStatus(req.body?.status);
 
   const parsed = schema.safeParse({ status: normalized });
   if (!parsed.success) {
-    return res.status(400).json({ message: 'Status inválido' });
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Status inválido', {
+      fields: parsed.error.flatten().fieldErrors,
+    });
   }
 
   try {
@@ -41,11 +42,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const ordem = await prisma.ordem.findFirst({
       where: {
         id: ordemId,
-        veiculo: { cliente: { userId: payload.userId } },
+        veiculo: { cliente: { organizationId: auth.organizationId } },
       },
     });
     if (!ordem) {
-      return res.status(404).json({ message: 'Ordem não encontrada' });
+      return sendError(res, 404, 'NOT_FOUND', 'Ordem não encontrada');
     }
 
     const updated = await prisma.ordem.update({
@@ -55,7 +56,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({ message: 'Status atualizado', ordem: updated });
   } catch (err) {
-    console.error('update status error:', err);
-    return res.status(500).json({ message: 'Erro ao atualizar status' });
+    return handleUnexpectedError(res, 'update-order-status', err, 'Erro ao atualizar status');
   }
 }
+
+export default withObservability(handler, 'PUT /api/ordens/:id/status');

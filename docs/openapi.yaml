@@ -1,0 +1,937 @@
+openapi: 3.1.0
+info:
+  title: OFICINA API
+  version: 2.0.0
+  description: |
+    API serverless para gestão de clientes, veículos e ordens de serviço.
+    Listagens sem `page`/`limit` retornam arrays por compatibilidade. Ao informar
+    paginação, retornam `{ data, pagination }`.
+    Todas as respostas incluem `X-Request-Id`; erros repetem esse valor em `requestId`.
+servers:
+  - url: https://oficina-swart.vercel.app
+    description: Produção
+  - url: http://localhost:3000
+    description: Desenvolvimento com Vercel CLI
+tags:
+  - name: Observabilidade
+  - name: Auth
+  - name: Organizações
+  - name: Equipe
+  - name: Convites
+  - name: Clientes
+  - name: Veículos
+  - name: Ordens
+paths:
+  /api/health:
+    get:
+      tags: [Observabilidade]
+      summary: Verifica a disponibilidade da API e do PostgreSQL
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: API e banco disponíveis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: Banco temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Cria uma conta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+      responses:
+        '201':
+          description: Conta criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email já cadastrado
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Autentica uma conta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: Login realizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Retorna o usuário autenticado
+      responses:
+        '200':
+          description: Usuário atual
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, organization, membership, organizations]
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  organization:
+                    $ref: '#/components/schemas/Organization'
+                  membership:
+                    $ref: '#/components/schemas/MembershipSummary'
+                  organizations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrganizationMembership'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Encerra a sessão e remove os cookies de autenticação
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      responses:
+        '204':
+          description: Sessão encerrada
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/clientes:
+    get:
+      tags: [Clientes]
+      summary: Lista os clientes do usuário
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Search'
+      responses:
+        '200':
+          description: Lista de clientes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClienteListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Clientes]
+      summary: Cadastra um cliente
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClienteInput'
+      responses:
+        '201':
+          description: Cliente cadastrado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Email já utilizado pelo usuário
+  /api/veiculos:
+    get:
+      tags: [Veículos]
+      summary: Lista os veículos do usuário
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Search'
+        - name: clienteId
+          in: query
+          schema: { type: string }
+        - name: tipo
+          in: query
+          schema:
+            type: string
+            enum: [Sedan, Hatch, SUV, Picape, Esportivo, Moto, Outro]
+      responses:
+        '200':
+          description: Lista de veículos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VeiculoListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Veículos]
+      summary: Cadastra um veículo
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VeiculoInput'
+      responses:
+        '201':
+          description: Veículo cadastrado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Cliente não encontrado
+        '409':
+          description: Placa já cadastrada
+  /api/veiculos/{id}/foto:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    post:
+      tags: [Veículos]
+      summary: Envia a foto de um veículo
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          image/heic:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Foto enviada
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Veículo não encontrado
+        '413':
+          description: Arquivo maior que 5 MB
+        '415':
+          description: Tipo de imagem não suportado
+    delete:
+      tags: [Veículos]
+      summary: Remove a foto de um veículo
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      responses:
+        '200':
+          description: Foto removida
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Veículo não encontrado
+  /api/ordens:
+    get:
+      tags: [Ordens]
+      summary: Lista as ordens do usuário
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Search'
+        - name: clienteId
+          in: query
+          schema: { type: string }
+        - name: veiculoId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Aberta, Em Andamento, EmAndamento, Concluída, Concluida, Cancelada]
+      responses:
+        '200':
+          description: Lista de ordens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdemListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Ordens]
+      summary: Cria uma ordem de serviço
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrdemInput'
+      responses:
+        '201':
+          description: Ordem criada
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Veículo não encontrado
+  /api/ordens/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    put:
+      tags: [Ordens]
+      summary: Atualiza o status de uma ordem
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [Aberta, Em Andamento, Concluída, Cancelada]
+      responses:
+        '200':
+          description: Status atualizado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Ordem não encontrada
+  /api/organizations/current:
+    get:
+      tags: [Organizações]
+      summary: Retorna a oficina ativa e o papel do usuário
+      responses:
+        '200':
+          description: Oficina ativa
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization, membership]
+                properties:
+                  organization:
+                    $ref: '#/components/schemas/Organization'
+                  membership:
+                    $ref: '#/components/schemas/MembershipSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Organizações]
+      summary: Renomeia a oficina ativa
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        '200':
+          description: Oficina atualizada
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/organizations/switch:
+    post:
+      tags: [Organizações]
+      summary: Troca a oficina ativa da sessão
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organizationId]
+              properties:
+                organizationId: { type: string }
+      responses:
+        '200':
+          description: Oficina ativa alterada e cookie de sessão renovado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/organizations/members:
+    get:
+      tags: [Equipe]
+      summary: Lista os funcionários da oficina ativa
+      responses:
+        '200':
+          description: Membros da equipe
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrganizationMember'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/organizations/members/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    patch:
+      tags: [Equipe]
+      summary: Altera o papel de um funcionário
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/OrganizationRole'
+      responses:
+        '200':
+          description: Papel atualizado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Membro não encontrado na oficina ativa
+        '409':
+          description: A operação deixaria a oficina sem proprietário
+    delete:
+      tags: [Equipe]
+      summary: Remove um funcionário da oficina
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      responses:
+        '204':
+          description: Funcionário removido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Membro não encontrado na oficina ativa
+        '409':
+          description: A operação deixaria a oficina sem proprietário
+  /api/invitations:
+    get:
+      tags: [Convites]
+      summary: Lista os convites da oficina ativa
+      responses:
+        '200':
+          description: Convites emitidos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitations]
+                properties:
+                  invitations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Invitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Convites]
+      summary: Cria um convite com validade de sete dias
+      description: Gerentes podem convidar apenas mecânicos; proprietários também podem convidar gerentes.
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role:
+                  type: string
+                  enum: [MANAGER, MECHANIC]
+      responses:
+        '201':
+          description: Convite criado; `inviteUrl` contém o token compartilhável
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Usuário já pertence à oficina
+  /api/invitations/accept:
+    post:
+      tags: [Convites]
+      summary: Aceita um convite e muda a sessão para a oficina convidante
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 64, maxLength: 64 }
+      responses:
+        '200':
+          description: Convite aceito
+        '400':
+          description: Convite inválido, expirado, já aceito ou destinado a outro email
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/invitations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    delete:
+      tags: [Convites]
+      summary: Revoga um convite pendente
+      security:
+        - cookieAuth: []
+          csrfAuth: []
+      responses:
+        '204':
+          description: Convite revogado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Convite pendente não encontrado na oficina ativa
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-oficina_session
+      description: JWT armazenado em cookie HttpOnly, Secure e SameSite=Lax em produção.
+    csrfAuth:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Obrigatório junto ao cookie de sessão em POST, PUT e DELETE autenticados.
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      description: ID opcional para correlação. Valores inválidos são substituídos.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+        pattern: '^[A-Za-z0-9_-]+$'
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      description: Página iniciada em 1. Ativa a resposta paginada.
+      schema:
+        type: integer
+        minimum: 1
+    Limit:
+      name: limit
+      in: query
+      description: Itens por página. Ativa a resposta paginada.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Search:
+      name: q
+      in: query
+      description: Busca textual específica do recurso.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+  responses:
+    BadRequest:
+      description: Dados inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Sessão ausente, inválida ou expirada
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Token CSRF inválido ou papel sem permissão para a operação
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Limite de tentativas excedido
+      headers:
+        RateLimit-Limit:
+          schema: { type: integer }
+        RateLimit-Remaining:
+          schema: { type: integer }
+        RateLimit-Reset:
+          description: Segundos até a liberação da janela.
+          schema: { type: integer, minimum: 0 }
+        Retry-After:
+          description: Segundos recomendados antes da próxima tentativa.
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: Proteção distribuída temporariamente indisponível ou não configurada
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [message, error]
+      properties:
+        message:
+          type: string
+          description: Mantido no topo para compatibilidade com clientes anteriores.
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - INVALID_QUERY
+                - UNAUTHORIZED
+                - FORBIDDEN
+                - CSRF_INVALID
+                - NOT_FOUND
+                - CONFLICT
+                - METHOD_NOT_ALLOWED
+                - UNSUPPORTED_MEDIA_TYPE
+                - PAYLOAD_TOO_LARGE
+                - RATE_LIMITED
+                - SERVICE_UNAVAILABLE
+                - INTERNAL_ERROR
+            message:
+              type: string
+            details: {}
+        requestId:
+          type: string
+          description: Mesmo valor retornado no header `X-Request-Id`.
+    Health:
+      type: object
+      required: [status, timestamp, version, checks]
+      properties:
+        status:
+          type: string
+          const: ok
+        timestamp:
+          type: string
+          format: date-time
+        version:
+          type: string
+        checks:
+          type: object
+          required: [database]
+          properties:
+            database:
+              type: object
+              required: [status, latencyMs]
+              properties:
+                status:
+                  type: string
+                  const: ok
+                latencyMs:
+                  type: number
+                  minimum: 0
+    Pagination:
+      type: object
+      required: [page, limit, total, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    User:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        name: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    OrganizationRole:
+      type: string
+      enum: [OWNER, MANAGER, MECHANIC]
+    Organization:
+      type: object
+      required: [id, name, slug, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MembershipSummary:
+      type: object
+      required: [id, role]
+      properties:
+        id: { type: string }
+        role:
+          $ref: '#/components/schemas/OrganizationRole'
+    OrganizationMembership:
+      allOf:
+        - $ref: '#/components/schemas/Organization'
+        - type: object
+          required: [membershipId, role]
+          properties:
+            membershipId: { type: string }
+            role:
+              $ref: '#/components/schemas/OrganizationRole'
+    OrganizationMember:
+      type: object
+      required: [id, role, createdAt, user]
+      properties:
+        id: { type: string }
+        role:
+          $ref: '#/components/schemas/OrganizationRole'
+        createdAt: { type: string, format: date-time }
+        user:
+          type: object
+          required: [id, email]
+          properties:
+            id: { type: string }
+            name: { type: [string, 'null'] }
+            email: { type: string, format: email }
+    Invitation:
+      type: object
+      required: [id, email, role, expiresAt, createdAt]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        role:
+          $ref: '#/components/schemas/OrganizationRole'
+        expiresAt: { type: string, format: date-time }
+        acceptedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    RegisterInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        name: { type: string, maxLength: 100 }
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    AuthResponse:
+      type: object
+      required: [user, organization, membership]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        organization:
+          $ref: '#/components/schemas/Organization'
+        membership:
+          $ref: '#/components/schemas/MembershipSummary'
+    ClienteInput:
+      type: object
+      required: [nome, telefone, email]
+      properties:
+        nome: { type: string, minLength: 2, maxLength: 120 }
+        telefone: { type: string, minLength: 8, maxLength: 20 }
+        email: { type: string, format: email }
+    Cliente:
+      allOf:
+        - $ref: '#/components/schemas/ClienteInput'
+        - type: object
+          required: [id, createdAt]
+          properties:
+            id: { type: string }
+            createdAt: { type: string, format: date-time }
+    ClienteListResponse:
+      oneOf:
+        - type: array
+          items:
+            $ref: '#/components/schemas/Cliente'
+        - type: object
+          required: [data, pagination]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Cliente'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+    VeiculoInput:
+      type: object
+      required: [clienteId, placa, marca, modelo]
+      properties:
+        clienteId: { type: string }
+        placa:
+          type: string
+          pattern: '^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$'
+        marca: { type: string, maxLength: 60 }
+        modelo: { type: string, maxLength: 80 }
+        cor: { type: [string, 'null'], pattern: '^#[0-9A-Fa-f]{6}$' }
+        tipo:
+          type: string
+          enum: [Sedan, Hatch, SUV, Picape, Esportivo, Moto, Outro]
+    Veiculo:
+      allOf:
+        - $ref: '#/components/schemas/VeiculoInput'
+        - type: object
+          required: [id, createdAt]
+          properties:
+            id: { type: string }
+            fotoUrl: { type: [string, 'null'], format: uri }
+            createdAt: { type: string, format: date-time }
+    VeiculoListResponse:
+      oneOf:
+        - type: array
+          items:
+            $ref: '#/components/schemas/Veiculo'
+        - type: object
+          required: [data, pagination]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Veiculo'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+    OrdemInput:
+      type: object
+      required: [veiculoId, descricao, valor]
+      properties:
+        veiculoId: { type: string }
+        descricao: { type: string, minLength: 3, maxLength: 1000 }
+        valor: { type: number, minimum: 0 }
+    Ordem:
+      allOf:
+        - $ref: '#/components/schemas/OrdemInput'
+        - type: object
+          required: [id, status, createdAt, updatedAt]
+          properties:
+            id: { type: string }
+            status:
+              type: string
+              enum: [Aberta, EmAndamento, Concluida, Cancelada]
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    OrdemListResponse:
+      oneOf:
+        - type: array
+          items:
+            $ref: '#/components/schemas/Ordem'
+        - type: object
+          required: [data, pagination]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Ordem'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+security:
+  - cookieAuth: []

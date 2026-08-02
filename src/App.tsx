@@ -7,7 +7,8 @@ import OrdensList from './components/OrdensList';
 import Stats from './components/Stats';
 import AuthScreen from './components/AuthScreen';
 import Sidebar, { MobileBottomNav, type ActiveTab } from './components/Sidebar';
-import { useAuth } from './contexts/AuthContext';
+import { useAuth } from './contexts/useAuth';
+import TeamManagement from './components/TeamManagement';
 
 const PAGE_TITLES: Record<ActiveTab, { title: string; subtitle: string }> = {
   dashboard: {
@@ -26,20 +27,41 @@ const PAGE_TITLES: Record<ActiveTab, { title: string; subtitle: string }> = {
     title: 'Ordens de Serviço',
     subtitle: 'Acompanhe os atendimentos em andamento',
   },
+  equipe: {
+    title: 'Equipe e oficina',
+    subtitle: 'Gerencie funcionários, papéis, permissões e convites',
+  },
 };
+
+function initialTab(): ActiveTab {
+  const section = new URLSearchParams(window.location.search).get('secao');
+  return section && section in PAGE_TITLES ? (section as ActiveTab) : 'dashboard';
+}
 
 function App() {
   const { user, loading, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
 
   // Scroll-to-top ao trocar de seção — evita usuário ficar perdido em meio scroll
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeTab]);
 
-  const handleLogout = () => {
-    logout();
-    toast.success('Você saiu da sua conta');
+  const changeTab = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    if (tab === 'dashboard') url.searchParams.delete('secao');
+    else url.searchParams.set('secao', tab);
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      toast.success('Você saiu da sua conta');
+    } catch {
+      toast.error('Não foi possível encerrar a sessão');
+    }
   };
 
   if (loading) {
@@ -76,10 +98,10 @@ function App() {
       {/* Sidebar fixa desktop */}
       <Sidebar
         active={activeTab}
-        onChange={setActiveTab}
+        onChange={changeTab}
         onLogout={handleLogout}
         userEmail={user.email}
-        userName={user.name}
+        userName={user.name ?? undefined}
       />
 
       {/* Conteúdo principal — desloca pra direita 240px em desktop */}
@@ -109,12 +131,13 @@ function App() {
             {activeTab === 'clientes' && <ClientesList />}
             {activeTab === 'veiculos' && <VeiculosList />}
             {activeTab === 'ordens' && <OrdensList />}
+            {activeTab === 'equipe' && <TeamManagement />}
           </div>
         </main>
       </div>
 
       {/* Bottom nav mobile */}
-      <MobileBottomNav active={activeTab} onChange={setActiveTab} />
+      <MobileBottomNav active={activeTab} onChange={changeTab} />
     </div>
   );
 }

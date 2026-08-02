@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="OFICINA">
+  <rect width="512" height="512" rx="112" fill="#334155"/>
+  <rect x="76" y="76" width="360" height="360" rx="84" fill="#059669"/>
+  <path d="M306 142a94 94 0 0 0-105 119L121 341a34 34 0 0 0 48 48l80-80a94 94 0 0 0 119-105l-55 55-47-13-13-47 53-57Zm-158 225a16 16 0 1 1 0-32 16 16 0 0 1 0 32Z" fill="#fff"/>
+</svg>

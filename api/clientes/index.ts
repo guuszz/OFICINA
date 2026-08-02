@@ -1,56 +1,102 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../_lib/prisma.js';
-import { authenticate, setCors } from '../_lib/auth.js';
+import { setCors } from '../_lib/auth.js';
+import { authorize } from '../_lib/authorization.js';
+import {
+  handleUnexpectedError,
+  isPrismaError,
+  methodNotAllowed,
+  sendError,
+  sendValidationError,
+} from '../_lib/http.js';
+import {
+  baseListQuerySchema,
+  getPagination,
+  listResponse,
+} from '../_lib/pagination.js';
+import { withObservability } from '../_lib/observability.js';
 
 const createSchema = z.object({
-  nome: z.string().min(2, 'Nome muito curto'),
-  telefone: z.string().min(8, 'Telefone inválido'),
-  email: z.string().email('Email inválido'),
+  nome: z.string().trim().min(2, 'Nome muito curto').max(120, 'Nome muito longo'),
+  telefone: z.string().trim().min(8, 'Telefone inválido').max(20, 'Telefone inválido'),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
 });
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  const payload = authenticate(req, res);
-  if (!payload) return;
+  const auth = await authorize(
+    req,
+    res,
+    req.method === 'POST' ? 'CLIENT_WRITE' : 'OPERATION_READ'
+  );
+  if (!auth) return;
 
   try {
     if (req.method === 'GET') {
-      const clientes = await prisma.cliente.findMany({
-        where: { userId: payload.userId },
-        orderBy: { createdAt: 'desc' },
-      });
-      return res.status(200).json(clientes);
+      const parsed = baseListQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return sendValidationError(res, parsed.error, 'INVALID_QUERY', 'Parâmetros de consulta inválidos');
+      }
+
+      const pagination = getPagination(parsed.data);
+      const where: Prisma.ClienteWhereInput = {
+        organizationId: auth.organizationId,
+        ...(parsed.data.q
+          ? {
+              OR: [
+                { nome: { contains: parsed.data.q, mode: 'insensitive' } },
+                { email: { contains: parsed.data.q, mode: 'insensitive' } },
+                { telefone: { contains: parsed.data.q } },
+              ],
+            }
+          : {}),
+      };
+
+      const [clientes, total] = await prisma.$transaction([
+        prisma.cliente.findMany({
+          where,
+          ...(pagination.enabled
+            ? { skip: pagination.skip, take: pagination.limit }
+            : {}),
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+        prisma.cliente.count({ where }),
+      ]);
+
+      return res.status(200).json(listResponse(clientes, total, pagination));
     }
 
     if (req.method === 'POST') {
       const parsed = createSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({
-          message: 'Dados inválidos',
-          errors: parsed.error.flatten().fieldErrors,
-        });
+        return sendValidationError(res, parsed.error);
       }
 
       try {
         const cliente = await prisma.cliente.create({
-          data: { ...parsed.data, userId: payload.userId },
+          data: {
+            ...parsed.data,
+            userId: auth.userId,
+            organizationId: auth.organizationId,
+          },
         });
         return res.status(201).json({ message: 'Cliente cadastrado com sucesso', cliente });
       } catch (err: unknown) {
-        // P2002 = unique constraint violation (email já cadastrado pra esse user)
-        if (err && typeof err === 'object' && 'code' in err && err.code === 'P2002') {
-          return res.status(409).json({ message: 'Email já cadastrado pra outro cliente seu' });
+        if (isPrismaError(err, 'P2002')) {
+          return sendError(res, 409, 'CONFLICT', 'Email já cadastrado para outro cliente seu');
         }
         throw err;
       }
     }
 
-    return res.status(405).json({ message: 'Method not allowed' });
+    return methodNotAllowed(res, ['GET', 'POST']);
   } catch (err) {
-    console.error('clientes error:', err);
-    return res.status(500).json({ message: 'Erro ao processar requisição' });
+    return handleUnexpectedError(res, 'clientes', err, 'Erro ao processar requisição');
   }
 }
+
+export default withObservability(handler, '/api/clientes');

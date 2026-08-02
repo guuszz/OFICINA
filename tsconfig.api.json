@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": ["node", "vitest/globals"]
+  },
+  "include": [
+    "api/**/*.ts",
+    "e2e/**/*.ts",
+    "playwright.config.ts",
+    "prisma/**/*.ts",
+    "prisma.config.ts",
+    "vitest.integration.config.ts"
+  ]
+}

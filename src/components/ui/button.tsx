@@ -1,43 +1,8 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
-import { cva, type VariantProps } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils";
-
-const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]",
-  {
-    variants: {
-      variant: {
-        // Primary CTA — accent green (ações positivas: salvar, criar, finalizar)
-        default:
-          "bg-accent text-accent-foreground hover:bg-accent/90 shadow-sm",
-        // Primary slate (ações neutras/principais)
-        primary:
-          "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
-        // Outline (ações secundárias)
-        outline:
-          "border border-border bg-card text-fg hover:bg-muted hover:border-primary/30",
-        // Ghost (ações terciárias, ícones)
-        ghost: "text-fg hover:bg-muted",
-        // Secondary (ações de baixa ênfase)
-        secondary:
-          "bg-muted text-fg hover:bg-muted/70",
-        // Destructive (deletar, cancelar)
-        destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm",
-        // Link
-        link: "text-accent underline-offset-4 hover:underline",
-      },
-      size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-md px-3 text-xs",
-        lg: "h-11 rounded-md px-6",
-        icon: "h-10 w-10",
-      },
-    },
-    defaultVariants: { variant: "default", size: "default" },
-  }
-);
+import { buttonVariants } from "./button-variants";
 
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
@@ -53,4 +18,4 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 );
 Button.displayName = "Button";
 
-export { Button, buttonVariants };
+export { Button };

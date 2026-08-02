@@ -10,7 +10,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useNumberTicker } from '../lib/useNumberTicker';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
+import { toDisplayOrderStatus } from '../lib/orderStatus';
 
 interface StatsData {
   totalClientes: number;
@@ -72,15 +73,20 @@ const Stats: React.FC = () => {
         ordensRes.json(),
       ]);
 
+      const normalizedOrders = (ordensData as Ordem[]).map((ordem) => ({
+        ...ordem,
+        status: toDisplayOrderStatus(ordem.status),
+      }));
+
       setStats({
         totalClientes: clientes.length,
         totalVeiculos: veiculos.length,
-        totalOrdens: ordensData.length,
-        ordensAbertas: ordensData.filter((o: Ordem) => o.status === 'Aberta').length,
-        ordensAndamento: ordensData.filter((o: Ordem) => o.status === 'Em Andamento').length,
-        ordensConcluidas: ordensData.filter((o: Ordem) => o.status === 'Concluída').length,
+        totalOrdens: normalizedOrders.length,
+        ordensAbertas: normalizedOrders.filter((o) => o.status === 'Aberta').length,
+        ordensAndamento: normalizedOrders.filter((o) => o.status === 'Em Andamento').length,
+        ordensConcluidas: normalizedOrders.filter((o) => o.status === 'Concluída').length,
       });
-      setOrdens(ordensData);
+      setOrdens(normalizedOrders);
     } catch (e) {
       console.error('[stats] erro ao buscar', e);
       setError('Não foi possível carregar o dashboard. Tente recarregar a página.');
@@ -114,7 +120,7 @@ const Stats: React.FC = () => {
           {formatDate()}
         </p>
         <h2 className="mt-1 text-3xl font-bold tracking-tight text-fg">
-          {greeting(user?.name)} 👋
+          {greeting(user?.name ?? undefined)} 👋
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
           {stats.ordensAbertas + stats.ordensAndamento === 0

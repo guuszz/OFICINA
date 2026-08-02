@@ -8,6 +8,12 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     globals: true,
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      'api/**/*.integration.test.ts',
+      'e2e/**/*.spec.ts',
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html', 'lcov'],
@@ -15,24 +21,30 @@ export default defineConfig({
         'node_modules/**',
         'dist/**',
         '.vercel/**',
-        'api/**', // funções serverless — testaria com supertest se valesse a pena
         'prisma/**',
         '**/*.config.{js,ts}',
         '**/*.d.ts',
         'src/main.tsx', // bootstrap
         'src/vite-env.d.ts',
       ],
-      include: ['src/**/*.{ts,tsx}'],
+      // A cobertura publicada mede apenas unidades com suíte dedicada.
+      // Fluxos CRUD completos entram na futura suíte E2E/integração.
+      include: [
+        'api/_lib/auth.ts',
+        'api/_lib/observability.ts',
+        'src/lib/utils.ts',
+        'src/lib/useNumberTicker.ts',
+        'src/lib/useTheme.ts',
+        'src/lib/orderStatus.ts',
+        'src/components/CarSilhouette.tsx',
+        'src/components/PageHeader.tsx',
+        'src/components/StatusBadge.tsx',
+      ],
       thresholds: {
-        // Cobertura focada — lib/ + componentes utilitários (todos a 100%).
-        // CRUDs grandes (OrdensList, VeiculosList, ClientesList, Stats) ainda
-        // não têm testes — esses contam linhas mas reduzem o % global.
-        // Vamos subir esses números à medida que adicionamos testes E2E
-        // com Playwright pros fluxos completos. Por agora travamos no chão:
-        lines: 15,
-        functions: 40,
-        branches: 60,
-        statements: 15,
+        lines: 80,
+        functions: 80,
+        branches: 75,
+        statements: 80,
       },
     },
   },

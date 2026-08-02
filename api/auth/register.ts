@@ -1,25 +1,41 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
 import { prisma } from '../_lib/prisma.js';
-import { hashPassword, signToken, setCors } from '../_lib/auth.js';
+import {
+  createSession,
+  hashPassword,
+  setCors,
+  setSessionCookies,
+} from '../_lib/auth.js';
+import {
+  handleUnexpectedError,
+  isPrismaError,
+  methodNotAllowed,
+  sendError,
+  sendValidationError,
+} from '../_lib/http.js';
+import { withObservability } from '../_lib/observability.js';
+import {
+  enforceRateLimit,
+  RATE_LIMIT_POLICIES,
+} from '../_lib/rate-limit.js';
+import { ensureDefaultMembership } from '../_lib/organization.js';
 
 const schema = z.object({
-  email: z.string().email('Email inválido'),
-  password: z.string().min(6, 'Senha deve ter no mínimo 6 caracteres'),
-  name: z.string().min(1, 'Nome obrigatório').optional(),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
+  password: z.string().min(8, 'Senha deve ter no mínimo 8 caracteres'),
+  name: z.string().trim().min(1, 'Nome obrigatório').max(100, 'Nome muito longo').optional(),
 });
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed' });
+  if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
+  if (!(await enforceRateLimit(req, res, RATE_LIMIT_POLICIES.register))) return;
 
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({
-      message: 'Dados inválidos',
-      errors: parsed.error.flatten().fieldErrors,
-    });
+    return sendValidationError(res, parsed.error);
   }
 
   const { email, password, name } = parsed.data;
@@ -27,7 +43,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
-      return res.status(409).json({ message: 'Email já cadastrado' });
+      return sendError(res, 409, 'CONFLICT', 'Email já cadastrado');
     }
 
     const user = await prisma.user.create({
@@ -39,11 +55,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       select: { id: true, email: true, name: true, createdAt: true },
     });
 
-    const token = signToken({ userId: user.id, email: user.email });
+    const membership = await ensureDefaultMembership(user);
+    const session = createSession({
+      userId: user.id,
+      email: user.email,
+      organizationId: membership.organizationId,
+    });
+    setSessionCookies(res, session);
 
-    return res.status(201).json({ user, token });
+    return res.status(201).json({
+      user,
+      organization: membership.organization,
+      membership: { id: membership.id, role: membership.role },
+    });
   } catch (err) {
-    console.error('register error:', err);
-    return res.status(500).json({ message: 'Erro ao criar conta' });
+    if (isPrismaError(err, 'P2002')) {
+      return sendError(res, 409, 'CONFLICT', 'Email já cadastrado');
+    }
+    return handleUnexpectedError(res, 'register', err, 'Erro ao criar conta');
   }
 }
+
+export default withObservability(handler, 'POST /api/auth/register');

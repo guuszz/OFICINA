@@ -8,27 +8,82 @@ datasource db {
 }
 
 model User {
-  id        String    @id @default(cuid())
-  email     String    @unique
-  name      String?
-  password  String
-  createdAt DateTime  @default(now())
-  clientes  Cliente[]
+  id              String               @id @default(cuid())
+  email           String               @unique
+  name            String?
+  password        String
+  createdAt       DateTime             @default(now())
+  clientes        Cliente[]
+  memberships     OrganizationMember[]
+  invitationsSent OrganizationInvite[] @relation("InvitationSender")
 
   @@map("users")
 }
 
-model Cliente {
-  id        String    @id @default(cuid())
-  nome      String
-  telefone  String
-  email     String
-  createdAt DateTime  @default(now())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  veiculos  Veiculo[]
+enum OrganizationRole {
+  OWNER
+  MANAGER
+  MECHANIC
+}
 
-  @@unique([email, userId])
+model Organization {
+  id        String               @id @default(cuid())
+  name      String
+  slug      String               @unique
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  members   OrganizationMember[]
+  invites   OrganizationInvite[]
+  clientes  Cliente[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String           @id @default(cuid())
+  role           OrganizationRole @default(MECHANIC)
+  createdAt      DateTime         @default(now())
+  userId         String
+  organizationId String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@map("organization_members")
+}
+
+model OrganizationInvite {
+  id             String           @id @default(cuid())
+  email          String
+  role           OrganizationRole @default(MECHANIC)
+  tokenHash      String           @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  organizationId String
+  invitedById    String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy      User             @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, email])
+  @@map("organization_invites")
+}
+
+model Cliente {
+  id             String        @id @default(cuid())
+  nome           String
+  telefone       String
+  email          String
+  createdAt      DateTime      @default(now())
+  userId         String
+  organizationId String?
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  veiculos       Veiculo[]
+
+  @@unique([email, organizationId])
+  @@index([organizationId])
   @@index([userId])
   @@map("clientes")
 }
@@ -48,9 +103,9 @@ model Veiculo {
   placa     String
   marca     String
   modelo    String
-  cor       String?     // Hex color (#RRGGBB) ou nome textual fallback
+  cor       String? // Hex color (#RRGGBB) ou nome textual fallback
   tipo      VeiculoTipo @default(Outro)
-  fotoUrl   String?     // URL da foto enviada pelo usuário (Vercel Blob)
+  fotoUrl   String? // URL da foto enviada pelo usuário (Vercel Blob)
   createdAt DateTime    @default(now())
   clienteId String
   cliente   Cliente     @relation(fields: [clienteId], references: [id], onDelete: Cascade)

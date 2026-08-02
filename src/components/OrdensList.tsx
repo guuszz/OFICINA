@@ -14,11 +14,12 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import PageHeader from './PageHeader';
 import StatusBadge, { type OrdemStatus } from './StatusBadge';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { cn } from '../lib/utils';
+import { toDisplayOrderStatus } from '../lib/orderStatus';
 
-// Lazy: @react-pdf/renderer pesa ~1.4MB minificado. Só carrega quando o
-// usuário realmente abre a aba Ordens (e mesmo assim, sob demanda do chunk).
+// Lazy: @react-pdf/renderer pesa ~1.4MB minificado. O chunk só é solicitado
+// quando o usuário pede o PDF de uma ordem.
 const OrdemPdfDownload = lazy(() =>
   import('./OrdemPdf').then((mod) => ({ default: mod.OrdemPdfDownload })),
 );
@@ -42,6 +43,95 @@ interface Ordem {
   veiculo: { placa: string; marca: string; modelo: string };
   cliente: { nome: string };
 }
+
+interface PdfDownloadActionProps {
+  ordem: Ordem;
+  oficina: {
+    nome: string;
+    email?: string;
+  };
+}
+
+const pdfActionClassName = cn(
+  'inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-fg',
+  'transition-all duration-150',
+  'hover:border-accent/50 hover:bg-accent/5 hover:text-accent',
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg'
+);
+
+const PdfDownloadAction: React.FC<PdfDownloadActionProps> = ({ ordem, oficina }) => {
+  const [requested, setRequested] = useState(false);
+
+  if (!requested) {
+    return (
+      <button
+        type="button"
+        onClick={() => setRequested(true)}
+        className={pdfActionClassName}
+        aria-label="Preparar PDF da ordem de serviço"
+      >
+        <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Preparar PDF</span>
+      </button>
+    );
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <span
+          className={cn(pdfActionClassName, 'pointer-events-none opacity-50')}
+          role="status"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <span>Carregando PDF...</span>
+        </span>
+      }
+    >
+      <OrdemPdfDownload
+        ordem={{
+          id: ordem.id,
+          descricao: ordem.descricao,
+          valor: ordem.valor,
+          status: ordem.status,
+          createdAt: ordem.createdAt,
+          veiculo: {
+            placa: ordem.veiculo.placa,
+            marca: ordem.veiculo.marca,
+            modelo: ordem.veiculo.modelo,
+          },
+          cliente: {
+            nome: ordem.cliente.nome,
+          },
+        }}
+        oficina={oficina}
+      >
+        {({ loading, error }) => (
+          <span
+            className={cn(
+              pdfActionClassName,
+              (loading || error) && 'pointer-events-none opacity-50'
+            )}
+            aria-label={
+              loading
+                ? 'Gerando PDF da ordem de serviço'
+                : error
+                ? 'Erro ao gerar PDF da ordem de serviço'
+                : 'Baixar PDF da ordem de serviço'
+            }
+          >
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{loading ? 'Gerando...' : error ? 'Erro' : 'Baixar PDF'}</span>
+          </span>
+        )}
+      </OrdemPdfDownload>
+    </Suspense>
+  );
+};
 
 const STATUS_VALUES: OrdemStatus[] = ['Aberta', 'Em Andamento', 'Concluída', 'Cancelada'];
 
@@ -71,7 +161,15 @@ const OrdensList: React.FC = () => {
   const fetchOrdens = async () => {
     try {
       const response = await fetch('/api/ordens');
-      if (response.ok) setOrdens(await response.json());
+      if (response.ok) {
+        const data = (await response.json()) as Ordem[];
+        setOrdens(
+          data.map((ordem) => ({
+            ...ordem,
+            status: toDisplayOrderStatus(ordem.status),
+          }))
+        );
+      }
       else toast.error('Não foi possível carregar as ordens');
     } catch {
       toast.error('Erro de conexão ao buscar ordens');
@@ -282,62 +380,13 @@ const OrdensList: React.FC = () => {
                   )}
                 </div>
 
-                <Suspense
-                  fallback={
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground opacity-50"
-                    >
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>Carregando PDF...</span>
-                    </button>
-                  }
-                >
-                  <OrdemPdfDownload
-                    ordem={{
-                      id: o.id,
-                      descricao: o.descricao,
-                      valor: o.valor,
-                      status: o.status,
-                      createdAt: o.createdAt,
-                      veiculo: {
-                        placa: o.veiculo.placa,
-                        marca: o.veiculo.marca,
-                        modelo: o.veiculo.modelo,
-                      },
-                      cliente: {
-                        nome: o.cliente.nome,
-                      },
-                    }}
-                    oficina={{
-                      nome: user?.name || 'OFICINA',
-                      email: user?.email,
-                    }}
-                  >
-                    {({ loading, error }) => (
-                      <button
-                        type="button"
-                        disabled={loading || !!error}
-                        className={cn(
-                          'inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-fg',
-                          'transition-all duration-150',
-                          'hover:border-accent/50 hover:bg-accent/5 hover:text-accent',
-                          'disabled:cursor-not-allowed disabled:opacity-50',
-                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg'
-                        )}
-                        aria-label="Baixar PDF da ordem de serviço"
-                      >
-                        {loading ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>{loading ? 'Gerando...' : error ? 'Erro' : 'Baixar PDF'}</span>
-                      </button>
-                    )}
-                  </OrdemPdfDownload>
-                </Suspense>
+                <PdfDownloadAction
+                  ordem={o}
+                  oficina={{
+                    nome: user?.name || 'OFICINA',
+                    email: user?.email,
+                  }}
+                />
               </div>
             </article>
           ))}

@@ -1,15 +1,35 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../_lib/prisma.js';
-import { authenticate, setCors } from '../_lib/auth.js';
+import { setCors } from '../_lib/auth.js';
+import { authorize } from '../_lib/authorization.js';
+import {
+  handleUnexpectedError,
+  isPrismaError,
+  methodNotAllowed,
+  sendError,
+  sendValidationError,
+} from '../_lib/http.js';
+import {
+  baseListQuerySchema,
+  getPagination,
+  listResponse,
+  optionalQueryString,
+} from '../_lib/pagination.js';
+import { withObservability } from '../_lib/observability.js';
 
 const TIPOS = ['Sedan', 'Hatch', 'SUV', 'Picape', 'Esportivo', 'Moto', 'Outro'] as const;
 
 const createSchema = z.object({
   clienteId: z.string().min(1, 'Cliente obrigatório'),
-  placa: z.string().min(6, 'Placa inválida'),
-  marca: z.string().min(1, 'Marca obrigatória'),
-  modelo: z.string().min(1, 'Modelo obrigatório'),
+  placa: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/, 'Placa inválida'),
+  marca: z.string().trim().min(1, 'Marca obrigatória').max(60, 'Marca muito longa'),
+  modelo: z.string().trim().min(1, 'Modelo obrigatório').max(80, 'Modelo muito longo'),
   cor: z
     .string()
     .regex(/^#[0-9A-Fa-f]{6}$/, 'Cor deve ser hex #RRGGBB')
@@ -18,40 +38,86 @@ const createSchema = z.object({
   tipo: z.enum(TIPOS).optional().default('Outro'),
 });
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+const listQuerySchema = baseListQuerySchema.extend({
+  clienteId: optionalQueryString(64),
+  tipo: z.preprocess(
+    (value) => (Array.isArray(value) ? value[0] : value),
+    z.enum(TIPOS).optional()
+  ),
+});
+
+async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  const payload = authenticate(req, res);
-  if (!payload) return;
+  const auth = await authorize(
+    req,
+    res,
+    req.method === 'POST' ? 'VEHICLE_WRITE' : 'OPERATION_READ'
+  );
+  if (!auth) return;
 
   try {
     if (req.method === 'GET') {
-      const veiculos = await prisma.veiculo.findMany({
-        where: { cliente: { userId: payload.userId } },
-        include: {
-          cliente: { select: { id: true, nome: true, telefone: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-      return res.status(200).json(veiculos);
+      const parsed = listQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return sendValidationError(
+          res,
+          parsed.error,
+          'INVALID_QUERY',
+          'Parâmetros de consulta inválidos'
+        );
+      }
+
+      const pagination = getPagination(parsed.data);
+      const where: Prisma.VeiculoWhereInput = {
+        cliente: { organizationId: auth.organizationId },
+        ...(parsed.data.clienteId ? { clienteId: parsed.data.clienteId } : {}),
+        ...(parsed.data.tipo ? { tipo: parsed.data.tipo } : {}),
+        ...(parsed.data.q
+          ? {
+              OR: [
+                { placa: { contains: parsed.data.q, mode: 'insensitive' } },
+                { marca: { contains: parsed.data.q, mode: 'insensitive' } },
+                { modelo: { contains: parsed.data.q, mode: 'insensitive' } },
+                { cliente: { nome: { contains: parsed.data.q, mode: 'insensitive' } } },
+              ],
+            }
+          : {}),
+      };
+
+      const [veiculos, total] = await prisma.$transaction([
+        prisma.veiculo.findMany({
+          where,
+          include: {
+            cliente: { select: { id: true, nome: true, telefone: true } },
+          },
+          ...(pagination.enabled
+            ? { skip: pagination.skip, take: pagination.limit }
+            : {}),
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+        prisma.veiculo.count({ where }),
+      ]);
+
+      return res.status(200).json(listResponse(veiculos, total, pagination));
     }
 
     if (req.method === 'POST') {
       const parsed = createSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({
-          message: 'Dados inválidos',
-          errors: parsed.error.flatten().fieldErrors,
-        });
+        return sendValidationError(res, parsed.error);
       }
 
       // Confirma que o cliente pertence ao user
       const cliente = await prisma.cliente.findFirst({
-        where: { id: parsed.data.clienteId, userId: payload.userId },
+        where: {
+          id: parsed.data.clienteId,
+          organizationId: auth.organizationId,
+        },
       });
       if (!cliente) {
-        return res.status(404).json({ message: 'Cliente não encontrado' });
+        return sendError(res, 404, 'NOT_FOUND', 'Cliente não encontrado');
       }
 
       try {
@@ -61,16 +127,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         return res.status(201).json({ message: 'Veículo cadastrado com sucesso', veiculo });
       } catch (err: unknown) {
-        if (err && typeof err === 'object' && 'code' in err && err.code === 'P2002') {
-          return res.status(409).json({ message: 'Placa já cadastrada pra este cliente' });
+        if (isPrismaError(err, 'P2002')) {
+          return sendError(res, 409, 'CONFLICT', 'Placa já cadastrada para este cliente');
         }
         throw err;
       }
     }
 
-    return res.status(405).json({ message: 'Method not allowed' });
+    return methodNotAllowed(res, ['GET', 'POST']);
   } catch (err) {
-    console.error('veiculos error:', err);
-    return res.status(500).json({ message: 'Erro ao processar requisição' });
+    return handleUnexpectedError(res, 'veiculos', err, 'Erro ao processar requisição');
   }
 }
+
+export default withObservability(handler, '/api/veiculos');
