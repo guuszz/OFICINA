@@ -7,7 +7,7 @@
     "dev": "vite --port 5173",
     "dev:full": "vercel dev",
     "build": "prisma generate && vite build && node scripts/check-pwa.mjs && node scripts/check-bundle-size.mjs",
-    "vercel-build": "prisma generate && prisma db push --accept-data-loss && vite build",
+    "deploy:build": "prisma generate && prisma db push --accept-data-loss && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b && tsc -p tsconfig.api.json",
     "test": "vitest run",

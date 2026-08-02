@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "prisma generate && prisma db push --accept-data-loss && vite build",
+  "buildCommand": "npm run deploy:build",
   "framework": "vite",
   "headers": [
     {
