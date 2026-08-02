@@ -1,17 +1,47 @@
-// Cliente HTTP centralizado. Em dev usa o mesmo host (vercel dev),
-// em produção usa caminho relativo /api/* no mesmo domínio.
+// Cliente HTTP centralizado. A autenticação usa cookie de sessão HttpOnly;
+// operações mutáveis enviam o token CSRF do cookie legível pelo frontend.
 const BASE_URL = '';
+const LEGACY_TOKEN_KEY = 'oficina:token';
+const CSRF_COOKIE_NAMES = ['__Host-oficina_csrf', 'oficina_csrf'];
+
+function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  const cookies = Object.fromEntries(
+    document.cookie
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const separator = part.indexOf('=');
+        return separator === -1
+          ? [part, '']
+          : [part.slice(0, separator), part.slice(separator + 1)];
+      })
+  );
+
+  for (const name of CSRF_COOKIE_NAMES) {
+    if (cookies[name]) return cookies[name];
+  }
+  return null;
+}
+
+function isMutableMethod(method: string | undefined): boolean {
+  return !['GET', 'HEAD', 'OPTIONS'].includes((method ?? 'GET').toUpperCase());
+}
+
+function clearLegacyToken() {
+  if (typeof window !== 'undefined') localStorage.removeItem(LEGACY_TOKEN_KEY);
+}
 
 /**
- * Intercepta TODAS as chamadas fetch que vão pra /api/*:
- * - Injeta Authorization header se há token salvo
- * - Captura 401 e força logout
- *
- * Assim os components antigos com `fetch('/api/...')` continuam funcionando
- * sem precisar refatorar cada um.
+ * Intercepta chamadas antigas feitas diretamente com fetch:
+ * - inclui cookies mesmo quando frontend e API usam origens permitidas distintas;
+ * - adiciona X-CSRF-Token em operações mutáveis;
+ * - reage a sessões expiradas.
  */
 export function installFetchInterceptor() {
   if (typeof window === 'undefined') return;
+  clearLegacyToken();
   const original = window.fetch.bind(window);
 
   window.fetch = async (input, init) => {
@@ -21,24 +51,23 @@ export function installFetchInterceptor() {
         : input instanceof Request
         ? input.url
         : input.toString();
-
     const isApi = url.startsWith('/api/') || url.includes('/api/');
     const isAuthEndpoint =
       url.endsWith('/api/auth/login') || url.endsWith('/api/auth/register');
 
     if (isApi) {
-      const token = getToken();
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
       const headers = new Headers(init?.headers);
-      if (token && !headers.has('Authorization')) {
-        headers.set('Authorization', `Bearer ${token}`);
+      const csrfToken = getCsrfToken();
+      if (csrfToken && isMutableMethod(method) && !headers.has('X-CSRF-Token')) {
+        headers.set('X-CSRF-Token', csrfToken);
       }
-      init = { ...init, headers };
+      init = { ...init, headers, credentials: 'include' };
     }
 
     const response = await original(input, init);
 
     if (response.status === 401 && isApi && !isAuthEndpoint) {
-      clearToken();
       window.dispatchEvent(new CustomEvent('auth:unauthorized'));
     }
 
@@ -46,40 +75,32 @@ export function installFetchInterceptor() {
   };
 }
 
-const TOKEN_KEY = 'oficina:token';
-
-export function getToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
-}
-
 export interface ApiError extends Error {
   status: number;
   data?: unknown;
+  requestId?: string;
 }
 
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = getToken();
   const headers = new Headers(options.headers);
-  headers.set('Content-Type', 'application/json');
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const csrfToken = getCsrfToken();
+  if (csrfToken && isMutableMethod(options.method) && !headers.has('X-CSRF-Token')) {
+    headers.set('X-CSRF-Token', csrfToken);
+  }
 
-  const response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
 
-  // 401 = token inválido/expirado — limpa e força login
   if (response.status === 401) {
-    clearToken();
     if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
       window.dispatchEvent(new CustomEvent('auth:unauthorized'));
     }
@@ -89,9 +110,12 @@ export async function apiFetch<T = unknown>(
   const data = isJson ? await response.json() : null;
 
   if (!response.ok) {
+    const requestId =
+      response.headers.get('x-request-id') ??
+      (data as { requestId?: string } | null)?.requestId;
     const err: ApiError = Object.assign(
       new Error((data as { message?: string })?.message || `HTTP ${response.status}`),
-      { status: response.status, data }
+      { status: response.status, data, requestId }
     );
     throw err;
   }

@@ -2,7 +2,6 @@ import { PrismaClient } from '@prisma/client';
 
 // Em serverless functions, evita criar muitas instâncias em hot reload
 declare global {
-  // eslint-disable-next-line no-var
   var prismaClient: PrismaClient | undefined;
 }
 

@@ -13,6 +13,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import PageHeader from './PageHeader';
+import { useAuth } from '../contexts/useAuth';
 import CarSilhouette, { type VeiculoTipo } from './CarSilhouette';
 import VeiculoFotoUpload from './VeiculoFotoUpload';
 import { cn } from '../lib/utils';
@@ -68,6 +69,7 @@ const EMPTY_FORM: FormData = {
 };
 
 const VeiculosList: React.FC = () => {
+  const { can } = useAuth();
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [loading, setLoading] = useState(true);
@@ -162,7 +164,7 @@ const VeiculosList: React.FC = () => {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Buscar por placa, marca, modelo ou cliente..."
-        actions={
+        actions={can('VEHICLE_WRITE') ? (
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button>
@@ -179,14 +181,14 @@ const VeiculosList: React.FC = () => {
               onCancel={() => setDialogOpen(false)}
             />
           </Dialog>
-        }
+        ) : undefined}
       />
 
       {filtered.length === 0 ? (
         <EmptyState
           searching={!!searchTerm}
           onClearSearch={() => setSearchTerm('')}
-          onCreate={() => setDialogOpen(true)}
+          onCreate={can('VEHICLE_WRITE') ? () => setDialogOpen(true) : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -477,7 +479,7 @@ const VeiculoFormDialog: React.FC<VeiculoFormDialogProps> = ({
 const EmptyState: React.FC<{
   searching: boolean;
   onClearSearch: () => void;
-  onCreate: () => void;
+  onCreate?: () => void;
 }> = ({ searching, onClearSearch, onCreate }) => (
   <div className="rounded-lg border border-dashed border-border bg-card py-16 text-center">
     <Car className="mx-auto mb-3 h-10 w-10 text-muted-foreground/40" aria-hidden="true" />
@@ -487,7 +489,7 @@ const EmptyState: React.FC<{
     <p className="mt-1 text-xs text-muted-foreground">
       {searching ? 'Tente buscar com outros termos.' : 'Cadastre o primeiro veículo.'}
     </p>
-    <Button
+    {(searching || onCreate) && <Button
       variant="outline"
       size="sm"
       className="mt-4"
@@ -499,7 +501,7 @@ const EmptyState: React.FC<{
           <span>Novo veículo</span>
         </>
       )}
-    </Button>
+    </Button>}
   </div>
 );
 

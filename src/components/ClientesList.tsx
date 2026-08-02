@@ -13,6 +13,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import PageHeader from './PageHeader';
+import { useAuth } from '../contexts/useAuth';
 
 interface Cliente {
   id: string;
@@ -23,6 +24,7 @@ interface Cliente {
 }
 
 const ClientesList: React.FC = () => {
+  const { can } = useAuth();
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -99,7 +101,7 @@ const ClientesList: React.FC = () => {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Buscar por nome, email ou telefone..."
-        actions={
+        actions={can('CLIENT_WRITE') ? (
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button>
@@ -115,14 +117,14 @@ const ClientesList: React.FC = () => {
               onCancel={() => setDialogOpen(false)}
             />
           </Dialog>
-        }
+        ) : undefined}
       />
 
       {filtered.length === 0 ? (
         <EmptyState
           searching={!!searchTerm}
           onClearSearch={() => setSearchTerm('')}
-          onCreate={() => setDialogOpen(true)}
+          onCreate={can('CLIENT_WRITE') ? () => setDialogOpen(true) : undefined}
         />
       ) : (
         <div className="overflow-hidden rounded-lg border border-border bg-card">
@@ -279,7 +281,7 @@ const ClienteFormDialog: React.FC<ClienteFormDialogProps> = ({
 const EmptyState: React.FC<{
   searching: boolean;
   onClearSearch: () => void;
-  onCreate: () => void;
+  onCreate?: () => void;
 }> = ({ searching, onClearSearch, onCreate }) => (
   <div className="rounded-lg border border-dashed border-border bg-card py-16 text-center">
     <Users className="mx-auto mb-3 h-10 w-10 text-muted-foreground/40" aria-hidden="true" />
@@ -289,7 +291,7 @@ const EmptyState: React.FC<{
     <p className="mt-1 text-xs text-muted-foreground">
       {searching ? 'Tente buscar com outros termos.' : 'Cadastre o primeiro pra começar.'}
     </p>
-    <Button
+    {(searching || onCreate) && <Button
       variant="outline"
       size="sm"
       className="mt-4"
@@ -301,7 +303,7 @@ const EmptyState: React.FC<{
           <span>Novo cliente</span>
         </>
       )}
-    </Button>
+    </Button>}
   </div>
 );
 

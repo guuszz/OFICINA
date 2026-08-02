@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Wrench, Mail, Lock, User as UserIcon, Loader2, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -22,8 +22,8 @@ const AuthScreen: React.FC = () => {
     if (!form.email.trim()) next.email = 'Informe seu email';
     else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email)) next.email = 'Email inválido';
     if (!form.password) next.password = 'Informe sua senha';
-    else if (mode === 'register' && form.password.length < 6)
-      next.password = 'Mínimo 6 caracteres';
+    else if (mode === 'register' && form.password.length < 8)
+      next.password = 'Mínimo 8 caracteres';
     setErrors(next);
     return Object.keys(next).length === 0;
   };

@@ -1,41 +1,90 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { apiFetch, getToken, setToken, clearToken } from '../lib/api';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../lib/api';
+import {
+  AuthContext,
+  type Membership,
+  type Organization,
+  type OrganizationOption,
+  type OrganizationRole,
+  type UiPermission,
+  type User,
+} from './auth-context-value';
 
-export interface User {
-  id: string;
-  email: string;
-  name: string | null;
-  createdAt: string;
+interface SessionResponse {
+  user: User;
+  organization: Organization;
+  membership: Membership;
+  organizations: OrganizationOption[];
 }
 
-interface AuthContextValue {
-  user: User | null;
-  loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name?: string) => Promise<void>;
-  logout: () => void;
+const ROLE_PERMISSIONS: Record<OrganizationRole, ReadonlySet<UiPermission>> = {
+  OWNER: new Set([
+    'CLIENT_WRITE',
+    'VEHICLE_WRITE',
+    'ORDER_WRITE',
+    'TEAM_READ',
+    'TEAM_INVITE',
+    'TEAM_MANAGE',
+    'ORGANIZATION_MANAGE',
+  ]),
+  MANAGER: new Set([
+    'CLIENT_WRITE',
+    'VEHICLE_WRITE',
+    'ORDER_WRITE',
+    'TEAM_READ',
+    'TEAM_INVITE',
+  ]),
+  MECHANIC: new Set(['ORDER_WRITE']),
+};
+
+function invitationToken(): string | null {
+  return new URLSearchParams(window.location.search).get('invite');
 }
 
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+function removeInvitationToken() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('invite');
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [organization, setOrganization] = useState<Organization | null>(null);
+  const [membership, setMembership] = useState<Membership | null>(null);
+  const [organizations, setOrganizations] = useState<OrganizationOption[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Verifica token ao montar
+  const clearSession = useCallback(() => {
+    setUser(null);
+    setOrganization(null);
+    setMembership(null);
+    setOrganizations([]);
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    const token = invitationToken();
+    if (token) {
+      await apiFetch('/api/invitations/accept', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      });
+      removeInvitationToken();
+    }
+
+    const session = await apiFetch<SessionResponse>('/api/auth/me');
+    setUser(session.user);
+    setOrganization(session.organization);
+    setMembership(session.membership);
+    setOrganizations(session.organizations);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     async function bootstrap() {
-      const token = getToken();
-      if (!token) {
-        setLoading(false);
-        return;
-      }
       try {
-        const { user } = await apiFetch<{ user: User }>('/api/auth/me');
-        if (!cancelled) setUser(user);
+        await refreshSession();
       } catch {
-        clearToken();
+        if (!cancelled) clearSession();
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -44,50 +93,89 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [clearSession, refreshSession]);
 
-  // Reage a 401 de outras chamadas
   useEffect(() => {
-    const onUnauthorized = () => {
-      setUser(null);
-      clearToken();
-    };
+    const onUnauthorized = () => clearSession();
     window.addEventListener('auth:unauthorized', onUnauthorized);
     return () => window.removeEventListener('auth:unauthorized', onUnauthorized);
-  }, []);
+  }, [clearSession]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { user, token } = await apiFetch<{ user: User; token: string }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-    setToken(token);
-    setUser(user);
-  }, []);
-
-  const register = useCallback(async (email: string, password: string, name?: string) => {
-    const { user, token } = await apiFetch<{ user: User; token: string }>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ email, password, name }),
-    });
-    setToken(token);
-    setUser(user);
-  }, []);
-
-  const logout = useCallback(() => {
-    clearToken();
-    setUser(null);
-  }, []);
-
-  return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const login = useCallback(
+    async (email: string, password: string) => {
+      await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      await refreshSession();
+    },
+    [refreshSession]
   );
-}
 
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth deve ser usado dentro de AuthProvider');
-  return ctx;
+  const register = useCallback(
+    async (email: string, password: string, name?: string) => {
+      await apiFetch('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email, password, name }),
+      });
+      await refreshSession();
+    },
+    [refreshSession]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      clearSession();
+    }
+  }, [clearSession]);
+
+  const switchOrganization = useCallback(
+    async (organizationId: string) => {
+      await apiFetch('/api/organizations/switch', {
+        method: 'POST',
+        body: JSON.stringify({ organizationId }),
+      });
+      await refreshSession();
+    },
+    [refreshSession]
+  );
+
+  const can = useCallback(
+    (permission: UiPermission) =>
+      membership ? ROLE_PERMISSIONS[membership.role].has(permission) : false,
+    [membership]
+  );
+
+  const value = useMemo(
+    () => ({
+      user,
+      organization,
+      membership,
+      organizations,
+      loading,
+      login,
+      register,
+      logout,
+      switchOrganization,
+      refreshSession,
+      can,
+    }),
+    [
+      user,
+      organization,
+      membership,
+      organizations,
+      loading,
+      login,
+      register,
+      logout,
+      switchOrganization,
+      refreshSession,
+      can,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

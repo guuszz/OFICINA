@@ -1,7 +1,11 @@
 import React from 'react';
 import { cn } from '../lib/utils';
+import {
+  toDisplayOrderStatus,
+  type OrdemStatus,
+} from '../lib/orderStatus';
 
-export type OrdemStatus = 'Aberta' | 'Em Andamento' | 'Concluída' | 'Cancelada';
+export type { OrdemStatus } from '../lib/orderStatus';
 
 interface StatusBadgeProps {
   status: string;
@@ -34,13 +38,14 @@ const STATUS_STYLES: Record<OrdemStatus, { bg: string; text: string; dot: string
 };
 
 const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className, dot = false }) => {
-  const style = STATUS_STYLES[status as OrdemStatus] || STATUS_STYLES.Cancelada;
+  const displayStatus = toDisplayOrderStatus(status);
+  const style = STATUS_STYLES[displayStatus];
 
   if (dot) {
     return (
       <span className={cn('inline-flex items-center gap-2 text-xs font-medium', className)}>
         <span className={cn('h-2 w-2 flex-shrink-0 rounded-full', style.dot)} aria-hidden="true" />
-        <span>{status}</span>
+        <span>{displayStatus}</span>
       </span>
     );
   }
@@ -55,7 +60,7 @@ const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className, dot = fals
       )}
     >
       <span className={cn('h-1.5 w-1.5 rounded-full', style.dot)} aria-hidden="true" />
-      <span>{status}</span>
+      <span>{displayStatus}</span>
     </span>
   );
 };
