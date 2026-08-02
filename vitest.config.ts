@@ -11,7 +11,7 @@ export default defineConfig({
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
-      'api/**/*.integration.test.ts',
+      'server/**/*.integration.test.ts',
       'e2e/**/*.spec.ts',
     ],
     coverage: {
@@ -30,8 +30,8 @@ export default defineConfig({
       // A cobertura publicada mede apenas unidades com suíte dedicada.
       // Fluxos CRUD completos entram na futura suíte E2E/integração.
       include: [
-        'api/_lib/auth.ts',
-        'api/_lib/observability.ts',
+        'server/_lib/auth.ts',
+        'server/_lib/observability.ts',
         'src/lib/utils.ts',
         'src/lib/useNumberTicker.ts',
         'src/lib/useTheme.ts',

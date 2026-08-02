@@ -11,10 +11,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: [
-      'api/*.integration.test.ts',
-      'api/**/*.integration.test.ts',
+      'server/*.integration.test.ts',
+      'server/**/*.integration.test.ts',
     ],
-    globalSetup: ['./api/test/global-setup.ts'],
+    globalSetup: ['./server/test/global-setup.ts'],
     fileParallelism: false,
     sequence: {
       concurrent: false,
