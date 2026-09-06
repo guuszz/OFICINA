@@ -52,6 +52,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
     const membership = await ensureDefaultMembership(user);
     const session = createSession({
       userId: user.id,
+      sessionVersion: user.sessionVersion,
       email: user.email,
       organizationId: membership.organizationId,
     });

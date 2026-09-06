@@ -21,7 +21,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
-  const payload = authenticate(req, res);
+  const payload = await authenticate(req, res);
   if (!payload) return;
 
   const parsed = schema.safeParse(req.body);
@@ -45,6 +45,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
       res,
       createSession({
         userId: payload.userId,
+        sessionVersion: payload.sessionVersion ?? 0,
         email: payload.email,
         organizationId: membership.organizationId,
       })

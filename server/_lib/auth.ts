@@ -3,9 +3,10 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { sendError } from './http.js';
+import { prisma } from './prisma.js';
 
-const JWT_EXPIRES_IN = '7d';
-const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+const JWT_EXPIRES_IN = '1h';
+const SESSION_MAX_AGE_SECONDS = 60 * 60;
 const JWT_ISSUER = 'oficina-api';
 const JWT_AUDIENCE = 'oficina-web';
 const DEV_JWT_SECRET = 'dev-secret-troque-em-producao';
@@ -19,6 +20,7 @@ export interface JwtPayload {
   email: string;
   organizationId: string;
   csrfHash: string;
+  sessionVersion?: number;
 }
 
 export async function hashPassword(plain: string): Promise<string> {
@@ -43,15 +45,24 @@ export function signToken(payload: JwtPayload): string {
     expiresIn: JWT_EXPIRES_IN,
     issuer: JWT_ISSUER,
     audience: JWT_AUDIENCE,
+    algorithm: 'HS256',
   });
 }
 
 export function verifyToken(token: string): JwtPayload | null {
   try {
-    return jwt.verify(token, getJwtSecret(), {
+    const payload = jwt.verify(token, getJwtSecret(), {
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
+      algorithms: ['HS256'],
     }) as JwtPayload;
+    if (!payload || typeof payload !== 'object' ||
+        typeof payload.userId !== 'string' || !payload.userId ||
+        typeof payload.email !== 'string' ||
+        typeof payload.organizationId !== 'string' ||
+        typeof payload.csrfHash !== 'string' ||
+        !Number.isSafeInteger(payload.sessionVersion ?? 0) || (payload.sessionVersion ?? 0) < 0) return null;
+    return payload;
   } catch {
     return null;
   }
@@ -118,7 +129,7 @@ export function createSession(payload: Omit<JwtPayload, 'csrfHash'>): {
 } {
   const csrfToken = randomBytes(32).toString('hex');
   return {
-    token: signToken({ ...payload, csrfHash: hashCsrfToken(csrfToken) }),
+    token: signToken({ ...payload, sessionVersion: payload.sessionVersion ?? 0, csrfHash: hashCsrfToken(csrfToken) }),
     csrfToken,
   };
 }
@@ -148,10 +159,10 @@ export function clearSessionCookies(res: VercelResponse) {
 /**
  * Valida a sessão HttpOnly e, em operações mutáveis, o token CSRF vinculado ao JWT.
  */
-export function authenticate(
+export async function authenticate(
   req: VercelRequest,
   res: VercelResponse
-): JwtPayload | null {
+): Promise<JwtPayload | null> {
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[sessionCookieName()];
   if (!token) {
@@ -182,7 +193,25 @@ export function authenticate(
     }
   }
 
+  try {
+    const user = await prisma.user.findUnique({ where: { id: payload.userId }, select: { sessionVersion: true } });
+    if (!user || user.sessionVersion !== (payload.sessionVersion ?? 0)) {
+      sendError(res, 401, 'UNAUTHORIZED', 'Sessão revogada');
+      return null;
+    }
+  } catch {
+    sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Validação de sessão temporariamente indisponível');
+    return null;
+  }
   return payload;
+}
+
+export async function revokeSessions(payload: JwtPayload): Promise<void> {
+  // A stale/concurrent logout must not revoke a newer login generation.
+  await prisma.user.updateMany({
+    where: { id: payload.userId, sessionVersion: payload.sessionVersion ?? 0 },
+    data: { sessionVersion: { increment: 1 } },
+  });
 }
 
 export function setCors(req: VercelRequest, res: VercelResponse) {
@@ -203,7 +232,7 @@ export function setCors(req: VercelRequest, res: VercelResponse) {
   }
 
   res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
     'Content-Type, X-CSRF-Token, X-Request-Id'
