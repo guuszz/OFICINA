@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authenticate,
+  revokeSessions,
   clearSessionCookies,
   createSession,
   hashPassword,
@@ -11,6 +12,11 @@ import {
   verifyToken,
   type JwtPayload,
 } from './auth';
+
+vi.mock('./prisma.js', () => ({ prisma: { user: { findUnique: vi.fn(async () => ({ sessionVersion: 0 })), updateMany: vi.fn(async () => ({ count: 1 })) } } }));
+
+import { prisma } from './prisma';
+import jwt from 'jsonwebtoken';
 
 const ORIGINAL_JWT_SECRET = process.env.JWT_SECRET;
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
@@ -61,6 +67,7 @@ describe('auth helpers', () => {
   beforeEach(() => {
     process.env.JWT_SECRET = 'segredo-de-teste-com-tamanho-suficiente';
     process.env.NODE_ENV = 'test';
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ sessionVersion: 0 } as never);
   });
 
   afterEach(() => {
@@ -69,6 +76,32 @@ describe('auth helpers', () => {
 
     if (ORIGINAL_NODE_ENV === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+  });
+
+  it('limita novas sessões a uma hora e rejeita versão inválida', () => {
+    const session = createSession({ userId: 'user-1', email: 'a@example.com', organizationId: 'org-1' });
+    const claims = jwt.decode(session.token) as { exp: number; iat: number };
+    expect(claims.exp - claims.iat).toBe(3600);
+    expect(verifyToken(signToken({ userId: 'user-1', email: 'a@example.com', organizationId: 'org-1', csrfHash: 'hash', sessionVersion: -1 }))).toBeNull();
+  });
+
+  it('falha fechado para sessão revogada, usuário removido e banco indisponível', async () => {
+    const { cookie } = sessionRequestParts();
+    for (const user of [{ sessionVersion: 1 }, null]) {
+      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(user as never);
+      const res = mockResponse();
+      expect(await authenticate({ method: 'GET', headers: { cookie } } as never, res.response)).toBeNull();
+      expect(res.state.status).toBe(401);
+    }
+    vi.mocked(prisma.user.findUnique).mockRejectedValueOnce(new Error('fixture outage'));
+    const res = mockResponse();
+    expect(await authenticate({ method: 'GET', headers: { cookie } } as never, res.response)).toBeNull();
+    expect(res.state.status).toBe(503);
+  });
+
+  it('revoga somente a geração apresentada, inclusive sessões legadas de versão zero', async () => {
+    await revokeSessions({ userId: 'user-1', email: 'a@example.com', organizationId: 'org-1', csrfHash: 'hash' });
+    expect(prisma.user.updateMany).toHaveBeenLastCalledWith({ where: { id: 'user-1', sessionVersion: 0 }, data: { sessionVersion: { increment: 1 } } });
   });
 
   it('gera hash e valida a senha correta', async () => {
@@ -144,10 +177,10 @@ describe('auth helpers', () => {
     expect((headers['set-cookie'] as readonly string[])[1]).not.toContain('HttpOnly');
   });
 
-  it('autentica GET pela sessão e exige CSRF em operações mutáveis', () => {
+  it('autentica GET pela sessão e exige CSRF em operações mutáveis', async () => {
     const { cookie, csrfToken } = sessionRequestParts();
     const getResponse = mockResponse();
-    const payload = authenticate(
+    const payload = await authenticate(
       { method: 'GET', headers: { cookie } } as never,
       getResponse.response
     );
@@ -155,7 +188,7 @@ describe('auth helpers', () => {
 
     const rejectedResponse = mockResponse();
     expect(
-      authenticate(
+      await authenticate(
         { method: 'POST', headers: { cookie } } as never,
         rejectedResponse.response
       )
@@ -164,7 +197,7 @@ describe('auth helpers', () => {
 
     const acceptedResponse = mockResponse();
     expect(
-      authenticate(
+      await authenticate(
         {
           method: 'POST',
           headers: { cookie, 'x-csrf-token': csrfToken },
@@ -174,16 +207,16 @@ describe('auth helpers', () => {
     ).toMatchObject({ userId: 'user-1' });
   });
 
-  it('rejeita sessão ausente e sessão adulterada', () => {
+  it('rejeita sessão ausente e sessão adulterada', async () => {
     const missingResponse = mockResponse();
     expect(
-      authenticate({ method: 'GET', headers: {} } as never, missingResponse.response)
+      await authenticate({ method: 'GET', headers: {} } as never, missingResponse.response)
     ).toBeNull();
     expect(missingResponse.state.status).toBe(401);
 
     const invalidResponse = mockResponse();
     expect(
-      authenticate(
+      await authenticate(
         {
           method: 'GET',
           headers: { cookie: 'oficina_session=jwt-adulterado' },

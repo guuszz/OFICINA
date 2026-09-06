@@ -7,13 +7,13 @@
     "dev": "vite --port 5173",
     "dev:full": "vercel dev",
     "build": "prisma generate && vite build && node scripts/check-pwa.mjs && node scripts/check-bundle-size.mjs",
-    "deploy:build": "prisma generate && prisma db push --accept-data-loss && vite build",
+    "deploy:build": "prisma generate && prisma db push && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b && tsc -p tsconfig.api.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "prisma generate && vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "e2e:serve": "npm run build && tsx e2e/server.ts",
@@ -28,7 +28,8 @@
     "db:seed": "prisma db seed",
     "db:backup": "node scripts/backup-database.mjs",
     "db:restore": "node scripts/restore-database.mjs",
-    "test:backup": "node scripts/backup-restore-drill.mjs"
+    "test:backup": "node scripts/backup-restore-drill.mjs",
+    "test:coverage:all": "vitest run --coverage --config vitest.full-coverage.config.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

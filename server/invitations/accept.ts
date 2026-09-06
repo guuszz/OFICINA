@@ -22,7 +22,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
-  const payload = authenticate(req, res);
+  const payload = await authenticate(req, res);
   if (!payload) return;
 
   const parsed = schema.safeParse(req.body);
@@ -44,6 +44,11 @@ async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const membership = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.organizationInvite.updateMany({
+        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+        data: { acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) return null;
       const member = await tx.organizationMember.upsert({
         where: {
           userId_organizationId: {
@@ -58,17 +63,16 @@ async function handler(req: VercelRequest, res: VercelResponse) {
           role: invitation.role,
         },
       });
-      await tx.organizationInvite.update({
-        where: { id: invitation.id },
-        data: { acceptedAt: new Date() },
-      });
       return member;
     });
+
+    if (!membership) return sendError(res, 400, 'VALIDATION_ERROR', 'Convite inválido ou expirado');
 
     setSessionCookies(
       res,
       createSession({
         userId: payload.userId,
+        sessionVersion: payload.sessionVersion ?? 0,
         email: payload.email,
         organizationId: invitation.organizationId,
       })

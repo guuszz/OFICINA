@@ -156,7 +156,7 @@ OpenAPI 3.1. Ele pode ser importado no Swagger Editor, Insomnia ou Postman.
 | GET | `/api/health` | Verifica API e conexão PostgreSQL |
 | POST | `/api/auth/login` | Autentica usuário e inicia sessão segura |
 | GET | `/api/auth/me` | Retorna usuário autenticado |
-| POST | `/api/auth/logout` | Encerra a sessão e remove os cookies |
+| POST | `/api/auth/logout` | Revoga todas as sessões do usuário e remove os cookies |
 | GET | `/api/clientes` | Lista clientes do usuário |
 | POST | `/api/clientes` | Cadastra cliente |
 | GET | `/api/veiculos` | Lista veículos do usuário |
@@ -420,3 +420,13 @@ Os achados, correções e próximas fases estão registrados em
 ## 📝 Licença
 
 MIT © [Gustavo Avelino Saraiva Oliveira](https://github.com/guuszz)
+
+
+## Segurança: limites e implantação da revisão
+
+- Novas sessões duram uma hora. Logout invalida todas as sessões da geração atual do usuário, inclusive em outros dispositivos; um novo login continua possível. Não há renovação silenciosa nem logout seletivo por dispositivo.
+- A coluna aditiva `users.sessionVersion` deve existir **antes** do rollout. Consulte [SQL e cuidados de implantação](docs/security/engineering-notes.md). Nenhuma migração de produção é executada por esta documentação.
+- [Política de segurança](SECURITY.md), [threat model](docs/security/threat-model.md) e [matriz de autorização](docs/security/authorization-matrix.md).
+- `npm run test:coverage` preserva o gate existente sobre nove unidades selecionadas. Não representa cobertura total da aplicação. `npm run test:coverage:all` produz diagnóstico de todos os arquivos de produção em `src`/`server`, sem transformar esse diagnóstico em um gate artificialmente aprovado.
+- O restore drill usa dados de teste. Backup de produção só está comprovado quando criação, criptografia e armazenamento executam; configuração ausente passa a falhar explicitamente.
+- A auditoria de dependências de produção identificou aviso alto em `deepmerge-ts`, via configuração do Prisma. O gate permanece ativo; não foi aplicada a sugestão de downgrade forçado. Veja o PR antes de considerar esta revisão pronta para implantação.

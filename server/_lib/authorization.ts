@@ -49,7 +49,7 @@ export async function authorize(
   res: VercelResponse,
   permission: Permission = 'OPERATION_READ'
 ): Promise<AuthorizationContext | null> {
-  const payload = authenticate(req, res);
+  const payload = await authenticate(req, res);
   if (!payload) return null;
   if (!payload.organizationId) {
     sendError(res, 401, 'UNAUTHORIZED', 'Sessão precisa ser renovada');
