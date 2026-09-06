@@ -28,7 +28,7 @@ export default defineConfig({
         'src/vite-env.d.ts',
       ],
       // A cobertura publicada mede apenas unidades com suíte dedicada.
-      // Fluxos CRUD completos entram na futura suíte E2E/integração.
+      // Integração/E2E existem separadamente; diagnóstico global em vitest.full-coverage.config.ts.
       include: [
         'server/_lib/auth.ts',
         'server/_lib/observability.ts',

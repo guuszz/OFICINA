@@ -30,6 +30,9 @@ jobs:
       - name: Run tests with coverage
         run: npm run test:coverage
 
+      - name: Report whole-source unit coverage (diagnostic)
+        run: npm run test:coverage:all
+
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
         with:

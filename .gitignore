@@ -76,3 +76,5 @@ backups/
 .backup-drill/
 *.dump
 *.dump.enc
+
+coverage-full/

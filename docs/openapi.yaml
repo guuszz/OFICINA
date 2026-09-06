@@ -117,6 +117,7 @@ paths:
                       $ref: '#/components/schemas/OrganizationMembership'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  # Logout revokes all sessions for the user generation, not only this browser.
   /api/auth/logout:
     post:
       tags: [Auth]
